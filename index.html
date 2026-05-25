@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Senioren Schach-Brett Pro</title>
+    <!-- Tailwind CSS für ein schönes, sauberes Design -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* Schachbrett-Quadrate */
+        .square {
+            aspect-ratio: 1 / 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            user-select: none;
+            transition: all 0.15s ease;
+            position: relative;
+        }
+        /* Größe der SVGs innerhalb der Felder */
+        .square svg {
+            width: 80%;
+            height: 80%;
+            filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.15));
+        }
+        /* Sanfter Puls-Effekt für erlaubte Felder */
+        .legal-dot {
+            width: 25%;
+            height: 25%;
+            background-color: rgba(34, 197, 94, 0.7);
+            border-radius: 50%;
+            position: absolute;
+            z-index: 20;
+            box-shadow: 0 0 8px rgba(34, 197, 94, 0.8);
+        }
+        /* Falls das Feld besetzt ist, zeigen wir einen grünen Ring für das Schlagen an */
+        .legal-capture {
+            border: 4px solid rgba(34, 197, 94, 0.9);
+            border-radius: 50%;
+            width: 75%;
+            height: 75%;
+            position: absolute;
+            z-index: 20;
+        }
+    </style>
+</head>
+<body class="bg-stone-100 font-sans min-h-screen flex flex-col items-center py-4 px-2 select-none">
+
+    <!-- Hauptcontainer für optimale Lesbarkeit -->
+    <div class="w-full max-w-lg flex flex-col gap-3">
+        
+        <header class="text-center relative">
+            <h1 class="text-3xl font-bold text-stone-800 tracking-tight">Einfaches Schach</h1>
+            <p id="status" class="text-base text-stone-600 font-medium mt-1">Spielmodus: Regel-Hilfe aktiv 🛡️</p>
+            
+            <!-- Steuerungsleiste für Spielzüge, Regelprüfung und Stummschaltung -->
+            <div class="mt-3 flex flex-wrap justify-center gap-2 items-center">
+                <!-- Turn-Anzeiger: Wer ist dran? -->
+                <button id="turn-indicator" onclick="toggleTurn()" class="px-4 py-2 bg-stone-100 text-stone-950 rounded-full font-bold shadow-md text-sm transition-all flex items-center gap-2 border-2 border-stone-300 hover:border-amber-500 active:scale-95">
+                    <span id="turn-dot" class="w-3.5 h-3.5 rounded-full bg-white border border-stone-400"></span>
+                    <span id="turn-text">Weiß ist am Zug</span>
+                </button>
+
+                <!-- Regel-Assistent Toggle -->
+                <button id="rules-btn" onclick="toggleRules()" class="px-4 py-2 bg-emerald-600 text-white rounded-full font-bold shadow-md text-sm transition-all flex items-center gap-2 border-2 border-transparent hover:border-emerald-500 active:scale-95">
+                    <span>🛡️ Regeln: AN</span>
+                </button>
+                
+                <!-- Ton-Umschalter -->
+                <button id="mute-btn" onclick="toggleMute()" class="p-2 bg-stone-200 hover:bg-stone-300 rounded-full text-stone-700 transition" title="Ton stummschalten">
+                    <span id="mute-icon" class="text-lg">🔊</span>
+                </button>
+            </div>
+        </header>
+
+        <div class="bg-stone-200/60 rounded-xl p-2 px-3 flex items-center justify-between text-stone-700 text-sm border border-stone-300">
+            <div class="flex items-center gap-1.5 overflow-x-auto w-[70%]">
+                <span class="font-semibold text-xs text-stone-500 uppercase shrink-0">Weiß fängt:</span>
+                <div id="captured-by-white" class="flex gap-1 items-center select-none overflow-x-auto py-1"></div>
+            </div>
+            <span id="score-white" class="font-bold text-xs bg-white py-1 px-2 rounded-lg shadow-sm text-stone-700 shrink-0"></span>
+        </div>
+
+        <!-- Das Schachbrett mit integriertem Koordinatenrahmen -->
+        <div class="border-4 border-stone-800 rounded-2xl overflow-hidden shadow-2xl bg-stone-900 p-1">
+            <div id="board" class="grid grid-cols-10 grid-rows-10 w-full bg-stone-900 text-stone-300 font-bold text-xs sm:text-sm">
+                <!-- Die 100 Felder (8x8 Brett + Randkoordinaten) werden dynamisch per JavaScript erzeugt -->
+            </div>
+        </div>
+
+        <div class="bg-stone-200/60 rounded-xl p-2 px-3 flex items-center justify-between text-stone-700 text-sm border border-stone-300">
+            <div class="flex items-center gap-1.5 overflow-x-auto w-[70%]">
+                <span class="font-semibold text-xs text-stone-500 uppercase shrink-0">Schwarz fängt:</span>
+                <div id="captured-by-black" class="flex gap-1 items-center select-none overflow-x-auto py-1"></div>
+            </div>
+            <span id="score-black" class="font-bold text-xs bg-white py-1 px-2 rounded-lg shadow-sm text-stone-700 shrink-0"></span>
+        </div>
+
+        <!-- Editor-Leiste (Standardmäßig unsichtbar, erscheint im Aufstellmodus) -->
+        <div id="editor-palette" class="hidden bg-stone-200 p-3 rounded-xl border-2 border-stone-400">
+            <p class="text-center font-bold text-stone-700 mb-2 text-sm">Figur wählen & auf das Brett setzen:</p>
+            <div class="flex flex-wrap justify-center gap-2" id="palette-pieces">
+                <!-- Figuren zur Auswahl werden hier eingefügt -->
+            </div>
+        </div>
+
+        <!-- Große, seniorengerechte Steuerungsknöpfe -->
+        <div class="grid grid-cols-2 gap-3 mt-1">
+            <button onclick="rotateBoard()" class="bg-amber-600 hover:bg-amber-700 text-white font-bold py-4 px-2 rounded-xl text-lg shadow-md flex flex-col items-center justify-center transition active:scale-95">
+                <span class="text-xl">🔄 Brett drehen</span>
+                <span class="text-xs font-normal opacity-90">Sichtweise wechseln</span>
+            </button>
+            <button id="edit-btn" onclick="toggleEditMode()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 px-2 rounded-xl text-lg shadow-md flex flex-col items-center justify-center transition active:scale-95">
+                <span id="edit-btn-text" class="text-xl">✏️ Aufstellen</span>
+                <span class="text-xs font-normal opacity-90">Figuren anpassen</span>
+            </button>
+            <button onclick="openConfirmModal('reset')" class="bg-red-600 hover:bg-red-700 text-white font-bold py-4 px-2 rounded-xl text-lg shadow-md flex flex-col items-center justify-center transition active:scale-95 col-span-1">
+                <span class="text-xl">🗑️ Neustart</span>
+                <span class="text-xs font-normal opacity-90">Alles zurücksetzen</span>
+            </button>
+            <button onclick="openSaveModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-4 px-2 rounded-xl text-lg shadow-md flex flex-col items-center justify-center transition active:scale-95 col-span-1">
+                <span class="text-xl">💾 Speichern</span>
+                <span class="text-xs font-normal opacity-90">Spielstand sichern</span>
+            </button>
+        </div>
+
+        <!-- Verlauf beendeter Spiele -->
+        <div class="bg-white p-4 rounded-xl shadow-md border border-stone-200 mt-1">
+            <h2 class="text-lg font-bold text-stone-800 border-b pb-2 mb-2">Gespeicherte Partien:</h2>
+            <ul id="game-history" class="text-sm text-stone-600 space-y-2">
+                <li class="text-stone-400 italic">Noch keine Spiele gespeichert.</li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- 1. Bestätigungs-Modal (Neustart / Spiel laden) -->
+    <div id="confirm-modal" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-stone-300 text-center">
+            <span class="text-4xl">⚠️</span>
+            <h3 id="confirm-title" class="text-xl font-bold text-stone-800 mt-2">Bist du sicher?</h3>
+            <p id="confirm-text" class="text-stone-600 mt-2 text-base">Möchtest du das Spiel wirklich zurücksetzen? Der aktuelle Spielstand geht verloren.</p>
+            <div class="mt-6 grid grid-cols-2 gap-3">
+                <button onclick="closeConfirmModal()" class="py-3 bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold rounded-xl transition">Abbrechen</button>
+                <button id="confirm-yes-btn" class="py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl transition">Ja, weiter</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. Speichern-Modal -->
+    <div id="save-modal" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-stone-300">
+            <div class="text-center">
+                <span class="text-4xl">💾</span>
+                <h3 class="text-xl font-bold text-stone-800 mt-2">Spiel speichern</h3>
+                <p class="text-stone-600 mt-2 text-sm">Gib einen kurzen Namen ein, um den aktuellen Stand abzusichern:</p>
+            </div>
+            <div class="mt-4">
+                <input type="text" id="save-name-input" placeholder="z.B. Opa vs. Enkel" class="w-full p-3 border-2 border-stone-300 rounded-xl text-lg text-center font-semibold focus:border-emerald-500 focus:outline-none transition">
+            </div>
+            <div class="mt-6 grid grid-cols-2 gap-3">
+                <button onclick="closeSaveModal()" class="py-3 bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold rounded-xl transition">Abbrechen</button>
+                <button onclick="executeSaveGame()" class="py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl transition">Speichern</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. Hinweis-Modal (Alert Ersatz) -->
+    <div id="alert-modal" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-stone-300 text-center">
+            <span id="alert-icon" class="text-4xl">✅</span>
+            <h3 id="alert-title" class="text-xl font-bold text-stone-800 mt-2">Erfolgreich</h3>
+            <p id="alert-text" class="text-stone-600 mt-2 text-base">Der Spielstand wurde gesichert!</p>
+            <button onclick="closeAlertModal()" class="mt-6 w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition">Verstanden</button>
+        </div>
+    </div>
+
+    <!-- 4. Bauernumwandlungs-Modal (Promotion) -->
+    <div id="promotion-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm hidden flex items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl border-2 border-amber-500 text-center">
+            <span class="text-5xl">👑</span>
+            <h3 class="text-2xl font-bold text-stone-800 mt-2">Bauernumwandlung</h3>
+            <p class="text-stone-600 mt-1 mb-6 text-sm">Wähle die Figur, in die sich dein Bauer verwandeln soll:</p>
+            <div class="grid grid-cols-4 gap-3" id="promotion-options">
+                <!-- Optionen werden dynamisch je nach Farbe gerendert -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Farbdefinitionen & Hilfsfunktion für detailreiche Vektor-Figuren
+        function getPieceSVG(isWhite, paths) {
+            const fill = isWhite ? '#ffffff' : '#292524';
+            const stroke = isWhite ? '#1c1917' : '#ffffff';
+            const detail = isWhite ? '#1c1917' : '#ffffff';
+            // Ersetzt den Platzhalter für gefüllte Details (wie das Auge des Springers)
+            const finalPaths = paths.replace(/DETAIL_FILL/g, detail);
+            
+            return `<svg viewBox="0 0 100 100" class="w-full h-full drop-shadow-md">
+                <g fill="${fill}" stroke="${stroke}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+                    ${finalPaths}
+                </g>
+            </svg>`;
+        }
+
+        // Exakt konstruierte, klassische Formen für jede Figur
+        const P_PATH = `<rect x="25" y="75" width="50" height="12" rx="4" /><path d="M 35,75 L 40,40 L 60,40 L 65,75 Z" /><rect x="32" y="32" width="36" height="8" rx="4" /><circle cx="50" cy="20" r="14" />`;
+        
+        const R_PATH = `<rect x="20" y="75" width="60" height="12" rx="4" /><path d="M 28,75 L 32,35 L 68,35 L 72,75 Z" /><rect x="22" y="25" width="56" height="10" rx="3" /><path d="M 25,25 L 25,12 L 35,12 L 35,18 L 45,18 L 45,12 L 55,12 L 55,18 L 65,18 L 65,12 L 75,12 L 75,25 Z" />`;
+        
+        const N_PATH = `<rect x="20" y="75" width="60" height="12" rx="4" /><path d="M 25,75 L 75,75 C 75,45 85,30 65,15 C 55,5 45,10 40,20 C 35,15 25,20 20,30 C 15,45 25,50 30,45 C 20,50 25,60 35,60 L 40,55 C 35,65 30,75 25,75 Z" /><circle cx="45" cy="28" r="3" fill="DETAIL_FILL" stroke="none" /><path d="M 30,35 L 35,35 M 65,25 C 70,35 70,45 65,55" fill="none" />`;
+        
+        const B_PATH = `<rect x="20" y="75" width="60" height="12" rx="4" /><path d="M 32,75 C 32,55 40,45 42,40 L 58,40 C 60,45 68,55 68,75 Z" /><rect x="35" y="34" width="30" height="6" rx="3" /><path d="M 50,8 C 30,25 35,35 35,35 L 65,35 C 65,35 70,25 50,8 Z" /><path d="M 50,15 L 50,28 M 43,21 L 57,21" fill="none" /><circle cx="50" cy="5" r="4" />`;
+        
+        const Q_PATH = `<rect x="20" y="75" width="60" height="12" rx="4" /><path d="M 32,75 C 32,60 38,50 40,40 L 60,40 C 62,50 68,60 68,75 Z" /><rect x="32" y="34" width="36" height="6" rx="3" /><path d="M 32,34 L 15,15 L 35,25 L 50,10 L 65,25 L 85,15 L 68,34 Z" /><circle cx="15" cy="15" r="3" /><circle cx="35" cy="25" r="3" /><circle cx="50" cy="10" r="3" /><circle cx="65" cy="25" r="3" /><circle cx="85" cy="15" r="3" />`;
+        
+        const K_PATH = `<rect x="20" y="75" width="60" height="12" rx="4" /><path d="M 32,75 C 32,60 38,50 40,40 L 60,40 C 62,50 68,60 68,75 Z" /><rect x="32" y="34" width="36" height="6" rx="3" /><path d="M 32,34 L 20,20 C 30,15 40,25 50,25 C 60,25 70,15 80,20 L 68,34 Z" /><path d="M 50,22 L 50,6 M 42,12 L 58,12" fill="none" /><circle cx="50" cy="6" r="2" />`;
+
+        // Generierung der fertigen Figuren für das Brett
+        const SVGS = {
+            'P': getPieceSVG(true, P_PATH),  'p': getPieceSVG(false, P_PATH),
+            'R': getPieceSVG(true, R_PATH),  'r': getPieceSVG(false, R_PATH),
+            'N': getPieceSVG(true, N_PATH),  'n': getPieceSVG(false, N_PATH),
+            'B': getPieceSVG(true, B_PATH),  'b': getPieceSVG(false, B_PATH),
+            'Q': getPieceSVG(true, Q_PATH),  'q': getPieceSVG(false, Q_PATH),
+            'K': getPieceSVG(true, K_PATH),  'k': getPieceSVG(false, K_PATH),
+            '': ''
+        };
+
+        // Werte der Figuren zur Berechnung des Trophäenstands
+        const PIECE_VALUES = { 'p': 1, 'n': 3, 'b': 3, 'r': 5, 'q': 9, 'P': 1, 'N': 3, 'B': 3, 'R': 5, 'Q': 9 };
+
+        // Standard-Startaufstellung
+        const INITIAL_BOARD = [
+            ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'],
+            ['p', 'p', 'p', 'p', 'p', 'p', 'p', 'p'],
+            ['', '', '', '', '', '', '', ''],
+            ['', '', '', '', '', '', '', ''],
+            ['', '', '', '', '', '', '', ''],
+            ['', '', '', '', '', '', '', ''],
+            ['P', 'P', 'P', 'P', 'P', 'P', 'P', 'P'],
+            ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R']
+        ];
+
+        let boardState = JSON.parse(JSON.stringify(INITIAL_BOARD));
+        let selectedSquare = null;       // Speichert das angeklickte Feld {row, col}
+        let lastMove = { from: null, to: null }; // Speichert Start & Ziel des letzten Zugs
+        let activeTurn = 'W';            // 'W' für Weiß, 'B' für Schwarz
+        let isFlipped = false;           // Ob das Brett gedreht ist
+        let isEditMode = false;          // Ob wir im "Aufstell-Modus" sind
+        let useRules = true;             // Ob die Schachregeln aktiv geprüft werden
+        let selectedPalettePiece = '';   // Ausgewählte Figur im Aufstell-Modus
+        let isMuted = false;             // Mute-Status für Töne
+        let modalActionTarget = null;    // Hilfsvariable für Modals
+        let promotionPending = null;     // Hält Informationen über anstehende Bauernumwandlungen
+
+        function playSound(type) {
+            if (isMuted) return;
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+
+                if (type === 'select') {
+                    osc.frequency.setValueAtTime(320, ctx.currentTime);
+                    gain.gain.setValueAtTime(0.04, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.08);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.08);
+                } else if (type === 'move') {
+                    osc.frequency.setValueAtTime(160, ctx.currentTime);
+                    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.12);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.12);
+                } else if (type === 'invalid') {
+                    osc.frequency.setValueAtTime(120, ctx.currentTime);
+                    gain.gain.setValueAtTime(0.12, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.25);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.25);
+                }
+            } catch (e) {
+                console.log("Audio blockiert.");
+            }
+        }
+
+        function toggleMute() {
+            isMuted = !isMuted;
+            const btn = document.getElementById('mute-icon');
+            btn.textContent = isMuted ? '🔇' : '🔊';
+            playSound('select');
+        }
+
+        function toggleTurn() {
+            activeTurn = (activeTurn === 'W') ? 'B' : 'W';
+            selectedSquare = null;
+            updateTurnUI();
+            playSound('select');
+            drawBoard();
+        }
+
+        function toggleRules() {
+            useRules = !useRules;
+            const btn = document.getElementById('rules-btn');
+            const status = document.getElementById('status');
+            selectedSquare = null;
+
+            if (useRules) {
+                btn.className = "px-4 py-2 bg-emerald-600 text-white rounded-full font-bold shadow-md text-sm transition-all flex items-center gap-2 border-2 border-transparent hover:border-emerald-500 active:scale-95";
+                btn.innerHTML = "<span>🛡️ Regeln: AN</span>";
+                status.textContent = "Spielmodus: Regel-Hilfe aktiv 🛡️";
+            } else {
+                btn.className = "px-4 py-2 bg-stone-500 text-white rounded-full font-bold shadow-md text-sm transition-all flex items-center gap-2 border-2 border-transparent hover:border-stone-400 active:scale-95";
+                btn.innerHTML = "<span>🔓 Freies Ziehen</span>";
+                status.textContent = "Spielmodus: Freies Ziehen 🔓";
+            }
+            playSound('select');
+            drawBoard();
+        }
+
+        function updateTurnUI() {
+            const btn = document.getElementById('turn-indicator');
+            const dot = document.getElementById('turn-dot');
+            const txt = document.getElementById('turn-text');
+
+            if (activeTurn === 'W') {
+                btn.className = "px-4 py-2 bg-stone-100 text-stone-900 rounded-full font-bold shadow-md text-sm transition-all flex items-center gap-2 border-2 border-stone-300 hover:border-amber-500 active:scale-95";
+                dot.className = "w-3.5 h-3.5 rounded-full bg-white border border-stone-400";
+                txt.textContent = "Weiß ist am Zug";
+            } else {
+                btn.className = "px-4 py-2 bg-stone-800 text-stone-100 rounded-full font-bold shadow-md text-sm transition-all flex items-center gap-2 border-2 border-stone-600 hover:border-amber-500 active:scale-95";
+                dot.className = "w-3.5 h-3.5 rounded-full bg-stone-900 border border-stone-800";
+                txt.textContent = "Schwarz ist am Zug";
+            }
+        }
+
+        function getLegalMoves(row, col) {
+            const piece = boardState[row][col];
+            if (!piece) return [];
+
+            const isWhite = piece === piece.toUpperCase();
+            const moves = [];
+
+            const directions = {
+                bishop: [[-1, -1], [-1, 1], [1, -1], [1, 1]],
+                rook: [[-1, 0], [1, 0], [0, -1], [0, 1]]
+            };
+
+            const addMoveIfValid = (r, c) => {
+                if (r >= 0 && r < 8 && c >= 0 && c < 8) {
+                    const targetPiece = boardState[r][c];
+                    if (!targetPiece) {
+                        moves.push({ row: r, col: c, type: 'move' });
+                        return true; 
+                    } else {
+                        const targetIsWhite = targetPiece === targetPiece.toUpperCase();
+                        if (isWhite !== targetIsWhite) {
+                            moves.push({ row: r, col: c, type: 'capture' });
+                        }
+                        return false; 
+                    }
+                }
+                return false;
+            };
+
+            const char = piece.toLowerCase();
+
+            if (char === 'p') {
+                const dir = isWhite ? -1 : 1;
+                const startRow = isWhite ? 6 : 1;
+
+                if (row + dir >= 0 && row + dir < 8 && !boardState[row + dir][col]) {
+                    moves.push({ row: row + dir, col: col, type: 'move' });
+                    if (row === startRow && !boardState[row + dir * 2][col]) {
+                        moves.push({ row: row + dir * 2, col: col, type: 'move' });
+                    }
+                }
+
+                const colsToTry = [col - 1, col + 1];
+                colsToTry.forEach(c => {
+                    if (c >= 0 && c < 8) {
+                        const target = boardState[row + dir][c];
+                        if (target) {
+                            const targetIsWhite = target === target.toUpperCase();
+                            if (isWhite !== targetIsWhite) {
+                                moves.push({ row: row + dir, col: c, type: 'capture' });
+                            }
+                        }
+                    }
+                });
+            } 
+            else if (char === 'n') {
+                const knightOffsets = [
+                    [-2, -1], [-2, 1], [-1, -2], [-1, 2],
+                    [1, -2], [1, 2], [2, -1], [2, 1]
+                ];
+                knightOffsets.forEach(([ro, co]) => {
+                    addMoveIfValid(row + ro, col + co);
+                });
+            } 
+            else if (char === 'b' || char === 'q') {
+                directions.bishop.forEach(([rd, cd]) => {
+                    let r = row + rd;
+                    let c = col + cd;
+                    while (r >= 0 && r < 8 && c >= 0 && c < 8) {
+                        const continuePath = addMoveIfValid(r, c);
+                        if (!continuePath) break;
+                        r += rd;
+                        c += cd;
+                    }
+                });
+            }
+            
+            if (char === 'r' || char === 'q') {
+                directions.rook.forEach(([rd, cd]) => {
+                    let r = row + rd;
+                    let c = col + cd;
+                    while (r >= 0 && r < 8 && c >= 0 && c < 8) {
+                        const continuePath = addMoveIfValid(r, c);
+                        if (!continuePath) break;
+                        r += rd;
+                        c += cd;
+                    }
+                });
+            } 
+            else if (char === 'k') {
+                for (let rd = -1; rd <= 1; rd++) {
+                    for (let cd = -1; cd <= 1; cd++) {
+                        if (rd !== 0 || cd !== 0) {
+                            addMoveIfValid(row + rd, col + cd);
+                        }
+                    }
+                }
+            }
+
+            return moves;
+        }
+
+        function updateCapturedPieces() {
+            const startCounts = {
+                'P': 8, 'R': 2, 'N': 2, 'B': 2, 'Q': 1, 'K': 1,
+                'p': 8, 'r': 2, 'n': 2, 'b': 2, 'q': 1, 'k': 1
+            };
+
+            const currentCounts = {
+                'P': 0, 'R': 0, 'N': 0, 'B': 0, 'Q': 0, 'K': 0,
+                'p': 0, 'r': 0, 'n': 0, 'b': 0, 'q': 0, 'k': 0
+            };
+
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const piece = boardState[r][c];
+                    if (piece) {
+                        currentCounts[piece]++;
+                    }
+                }
+            }
+
+            const capturedByWhite = [];
+            const capturedByBlack = [];
+            let whiteScore = 0;
+            let blackScore = 0;
+
+            for (const [piece, maxCount] of Object.entries(startCounts)) {
+                const diff = maxCount - currentCounts[piece];
+                if (diff > 0) {
+                    const svgMarkup = SVGS[piece];
+                    const value = PIECE_VALUES[piece] || 0;
+                    
+                    for (let i = 0; i < diff; i++) {
+                        const wrapper = `<div class="w-6 h-6 shrink-0">${svgMarkup}</div>`;
+                        if (piece === piece.toLowerCase()) {
+                            capturedByWhite.push(wrapper);
+                            whiteScore += value;
+                        } else {
+                            capturedByBlack.push(wrapper);
+                            blackScore += value;
+                        }
+                    }
+                }
+            }
+
+            document.getElementById('captured-by-white').innerHTML = capturedByWhite.join('');
+            document.getElementById('captured-by-black').innerHTML = capturedByBlack.join('');
+
+            const scoreDiff = whiteScore - blackScore;
+            const scoreWhiteEl = document.getElementById('score-white');
+            const scoreBlackEl = document.getElementById('score-black');
+
+            if (scoreDiff > 0) {
+                scoreWhiteEl.textContent = `+${scoreDiff} Pkt.`;
+                scoreWhiteEl.className = "font-bold text-xs bg-emerald-100 text-emerald-800 py-1 px-2 rounded-lg shadow-sm shrink-0";
+                scoreBlackEl.textContent = "0 Pkt.";
+                scoreBlackEl.className = "font-bold text-xs bg-white py-1 px-2 rounded-lg shadow-sm text-stone-400 shrink-0";
+            } else if (scoreDiff < 0) {
+                scoreBlackEl.textContent = `+${Math.abs(scoreDiff)} Pkt.`;
+                scoreBlackEl.className = "font-bold text-xs bg-emerald-100 text-emerald-800 py-1 px-2 rounded-lg shadow-sm shrink-0";
+                scoreWhiteEl.textContent = "0 Pkt.";
+                scoreWhiteEl.className = "font-bold text-xs bg-white py-1 px-2 rounded-lg shadow-sm text-stone-400 shrink-0";
+            } else {
+                scoreWhiteEl.textContent = "Gleich";
+                scoreWhiteEl.className = "font-bold text-xs bg-white py-1 px-2 rounded-lg text-stone-400 shadow-none shrink-0";
+                scoreBlackEl.textContent = "Gleich";
+                scoreBlackEl.className = "font-bold text-xs bg-white py-1 px-2 rounded-lg text-stone-400 shadow-none shrink-0";
+            }
+        }
+
+        function drawBoard() {
+            const boardElement = document.getElementById('board');
+            boardElement.innerHTML = '';
+
+            let rows = [0, 1, 2, 3, 4, 5, 6, 7];
+            let cols = [0, 1, 2, 3, 4, 5, 6, 7];
+
+            if (isFlipped) {
+                rows.reverse();
+                cols.reverse();
+            }
+
+            const FILES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+            const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
+
+            let legalTargets = [];
+            if (useRules && selectedSquare && !isEditMode) {
+                legalTargets = getLegalMoves(selectedSquare.row, selectedSquare.col);
+            }
+
+            for (let rIdx = -1; rIdx <= 8; rIdx++) {
+                for (let cIdx = -1; cIdx <= 8; cIdx++) {
+                    
+                    const isLeftBorder = cIdx === -1;
+                    const isRightBorder = cIdx === 8;
+                    const isTopBorder = rIdx === -1;
+                    const isBottomBorder = rIdx === 8;
+
+                    if ((isLeftBorder || isRightBorder) && (isTopBorder || isBottomBorder)) {
+                        const corner = document.createElement('div');
+                        corner.className = "flex items-center justify-center bg-stone-900 h-8 sm:h-10 text-stone-500 select-none text-[10px]";
+                        boardElement.appendChild(corner);
+                        continue;
+                    }
+
+                    if (isTopBorder || isBottomBorder) {
+                        const labelCol = cols[cIdx];
+                        const colLetter = FILES[labelCol];
+                        const labelElement = document.createElement('div');
+                        labelElement.className = "flex items-center justify-center bg-stone-900 h-8 sm:h-10 text-stone-400 font-bold select-none text-xs sm:text-sm";
+                        labelElement.textContent = colLetter;
+                        boardElement.appendChild(labelElement);
+                        continue;
+                    }
+
+                    if (isLeftBorder || isRightBorder) {
+                        const labelRow = rows[rIdx];
+                        const rowNumber = RANKS[labelRow];
+                        const labelElement = document.createElement('div');
+                        labelElement.className = "flex items-center justify-center bg-stone-900 text-stone-400 font-bold select-none text-xs sm:text-sm";
+                        labelElement.textContent = rowNumber;
+                        boardElement.appendChild(labelElement);
+                        continue;
+                    }
+
+                    const actualRow = rows[rIdx];
+                    const actualCol = cols[cIdx];
+                    const squareValue = boardState[actualRow][actualCol];
+                    
+                    const squareElement = document.createElement('div');
+                    const isDark = (actualRow + actualCol) % 2 === 1;
+                    
+                    squareElement.className = `square ${isDark ? 'bg-amber-800' : 'bg-amber-100'}`;
+                    
+                    if (squareValue !== '') {
+                        squareElement.innerHTML = SVGS[squareValue];
+                    }
+
+                    if (selectedSquare && selectedSquare.row === actualRow && selectedSquare.col === actualCol) {
+                        squareElement.classList.add('ring-4', 'ring-blue-500', 'ring-inset', 'z-10');
+                    }
+
+                    const isLastMoveFrom = lastMove.from && lastMove.from.row === actualRow && lastMove.from.col === actualCol;
+                    const isLastMoveTo = lastMove.to && lastMove.to.row === actualRow && lastMove.to.col === actualCol;
+                    if (isLastMoveFrom || isLastMoveTo) {
+                        const overlay = document.createElement('div');
+                        overlay.className = "absolute inset-0 bg-yellow-400/25 border-2 border-yellow-500/40 pointer-events-none rounded";
+                        squareElement.appendChild(overlay);
+                    }
+
+                    const legalTarget = legalTargets.find(t => t.row === actualRow && t.col === actualCol);
+                    if (legalTarget) {
+                        const marker = document.createElement('div');
+                        if (legalTarget.type === 'capture') {
+                            marker.className = "legal-capture pointer-events-none";
+                        } else {
+                            marker.className = "legal-dot pointer-events-none";
+                        }
+                        squareElement.appendChild(marker);
+                    }
+
+                    squareElement.onclick = () => handleSquareClick(actualRow, actualCol);
+                    boardElement.appendChild(squareElement);
+                }
+            }
+            updateCapturedPieces();
+        }
+
+        function handleSquareClick(row, col) {
+            if (isEditMode) {
+                boardState[row][col] = selectedPalettePiece;
+                playSound('move');
+                drawBoard();
+            } else {
+                if (selectedSquare === null) {
+                    const clickedPiece = boardState[row][col];
+                    if (clickedPiece !== '') {
+                        if (useRules) {
+                            const isWhitePiece = clickedPiece === clickedPiece.toUpperCase();
+                            if ((activeTurn === 'W' && !isWhitePiece) || (activeTurn === 'B' && isWhitePiece)) {
+                                playSound('invalid');
+                                return; 
+                            }
+                        }
+                        selectedSquare = { row, col };
+                        playSound('select');
+                        drawBoard();
+                    }
+                } else {
+                    if (selectedSquare.row === row && selectedSquare.col === col) {
+                        selectedSquare = null;
+                        drawBoard();
+                        return;
+                    }
+
+                    if (useRules) {
+                        const legalMoves = getLegalMoves(selectedSquare.row, selectedSquare.col);
+                        const isLegal = legalMoves.some(m => m.row === row && m.col === col);
+                        if (!isLegal) {
+                            playSound('invalid');
+                            selectedSquare = null; 
+                            drawBoard();
+                            return;
+                        }
+                    }
+
+                    const movingPiece = boardState[selectedSquare.row][selectedSquare.col];
+
+                    lastMove.from = { row: selectedSquare.row, col: selectedSquare.col };
+                    lastMove.to = { row, col };
+
+                    boardState[row][col] = movingPiece;
+                    boardState[selectedSquare.row][selectedSquare.col] = '';
+                    
+                    selectedSquare = null;
+
+                    const isPawn = movingPiece.toLowerCase() === 'p';
+                    const isPromotionRow = (movingPiece === 'P' && row === 0) || (movingPiece === 'p' && row === 7);
+                    
+                    if (isPawn && isPromotionRow) {
+                        triggerPromotion(row, col, movingPiece === 'P' ? 'W' : 'B');
+                    } else {
+                        playSound('move');
+                        toggleTurn();
+                    }
+                }
+            }
+        }
+
+        function triggerPromotion(row, col, color) {
+            promotionPending = { row, col, color };
+            const optionsContainer = document.getElementById('promotion-options');
+            optionsContainer.innerHTML = '';
+
+            const options = color === 'W' 
+                ? [ { key: 'Q', label: 'Dame' }, { key: 'R', label: 'Turm' }, { key: 'B', label: 'Läufer' }, { key: 'N', label: 'Springer' } ]
+                : [ { key: 'q', label: 'Dame' }, { key: 'r', label: 'Turm' }, { key: 'b', label: 'Läufer' }, { key: 'n', label: 'Springer' } ];
+
+            options.forEach(opt => {
+                const btn = document.createElement('button');
+                btn.className = "py-4 bg-stone-100 hover:bg-amber-100 border-2 border-stone-300 rounded-2xl flex flex-col items-center justify-center transition active:scale-95";
+                
+                const iconDiv = document.createElement('div');
+                iconDiv.className = "w-12 h-12 mb-1";
+                iconDiv.innerHTML = SVGS[opt.key];
+
+                const labelSpan = document.createElement('span');
+                labelSpan.className = "text-xs font-bold text-stone-700";
+                labelSpan.textContent = opt.label;
+
+                btn.appendChild(iconDiv);
+                btn.appendChild(labelSpan);
+                
+                btn.onclick = () => executePromotion(opt.key);
+                optionsContainer.appendChild(btn);
+            });
+
+            document.getElementById('promotion-modal').classList.remove('hidden');
+        }
+
+        function executePromotion(pieceKey) {
+            if (promotionPending) {
+                boardState[promotionPending.row][promotionPending.col] = pieceKey;
+                playSound('move');
+                document.getElementById('promotion-modal').classList.add('hidden');
+                promotionPending = null;
+                toggleTurn();
+            }
+        }
+
+        function rotateBoard() {
+            isFlipped = !isFlipped;
+            playSound('select');
+            drawBoard();
+        }
+
+        function toggleEditMode() {
+            isEditMode = !isEditMode;
+            selectedSquare = null;
+            
+            const palette = document.getElementById('editor-palette');
+            const btnText = document.getElementById('edit-btn-text');
+            const statusText = document.getElementById('status');
+
+            if (isEditMode) {
+                palette.classList.remove('hidden');
+                btnText.textContent = '✅ Fertig';
+                statusText.textContent = "Modus: Figuren frei aufstellen";
+                setupPalette();
+            } else {
+                palette.classList.add('hidden');
+                btnText.textContent = '✏️ Aufstellen';
+                statusText.textContent = useRules ? "Spielmodus: Regel-Hilfe aktiv 🛡️" : "Spielmodus: Freies Ziehen 🔓";
+            }
+            playSound('select');
+            drawBoard();
+        }
+
+        function setupPalette() {
+            const palettePieces = document.getElementById('palette-pieces');
+            palettePieces.innerHTML = '';
+
+            const options = [
+                { key: '', label: 'Löschen ❌' },
+                { key: 'K', label: 'K' }, { key: 'Q', label: 'Q' }, { key: 'R', label: 'R' }, { key: 'B', label: 'B' }, { key: 'N', label: 'N' }, { key: 'P', label: 'P' },
+                { key: 'k', label: 'k' }, { key: 'q', label: 'q' }, { key: 'r', label: 'r' }, { key: 'b', label: 'b' }, { key: 'n', label: 'n' }, { key: 'p', label: 'p' }
+            ];
+
+            options.forEach(opt => {
+                const btn = document.createElement('button');
+                btn.className = `w-14 h-14 p-1 border-2 rounded-xl transition-all flex items-center justify-center ${selectedPalettePiece === opt.key ? 'bg-blue-600 border-blue-700 shadow-inner' : 'bg-white border-stone-300 hover:bg-stone-50'}`;
+                
+                if (opt.key === '') {
+                    btn.innerHTML = '<span class="text-xs font-bold text-red-600">Löschen</span>';
+                } else {
+                    btn.innerHTML = SVGS[opt.key];
+                }
+
+                btn.onclick = () => {
+                    selectedPalettePiece = opt.key;
+                    setupPalette();
+                    playSound('select');
+                };
+                palettePieces.appendChild(btn);
+            });
+        }
+
+        function openConfirmModal(action, extraData = null) {
+            playSound('select');
+            modalActionTarget = { action, extraData };
+            
+            const title = document.getElementById('confirm-title');
+            const text = document.getElementById('confirm-text');
+            const yesBtn = document.getElementById('confirm-yes-btn');
+
+            if (action === 'reset') {
+                title.textContent = "🗑️ Komplett neu starten?";
+                text.textContent = "Möchtest du das Spiel wirklich neu starten? Alle Figuren werden wieder auf die Startposition gestellt.";
+                yesBtn.onclick = executeReset;
+            } else if (action === 'load') {
+                title.textContent = "📂 Spielstand laden?";
+                text.textContent = `Möchtest du das Spiel '${extraData.name}' wirklich laden? Dein aktuelles Brett geht dabei verloren.`;
+                yesBtn.onclick = () => executeRestoreGame(extraData.id);
+            }
+
+            document.getElementById('confirm-modal').classList.remove('hidden');
+        }
+
+        function closeConfirmModal() {
+            document.getElementById('confirm-modal').classList.add('hidden');
+            modalActionTarget = null;
+        }
+
+        function executeReset() {
+            boardState = JSON.parse(JSON.stringify(INITIAL_BOARD));
+            selectedSquare = null;
+            lastMove = { from: null, to: null };
+            activeTurn = 'W';
+            updateTurnUI();
+            playSound('move');
+            closeConfirmModal();
+            drawBoard();
+        }
+
+        function openSaveModal() {
+            playSound('select');
+            document.getElementById('save-name-input').value = '';
+            document.getElementById('save-modal').classList.remove('hidden');
+        }
+
+        function closeSaveModal() {
+            document.getElementById('save-modal').classList.add('hidden');
+        }
+
+        function executeSaveGame() {
+            const nameInput = document.getElementById('save-name-input').value.trim();
+            const finalName = nameInput || "Unbenanntes Spiel";
+
+            const date = new Date().toLocaleDateString('de-DE', { 
+                day: '2-digit', 
+                month: '2-digit', 
+                year: '2-digit', 
+                hour: '2-digit', 
+                minute: '2-digit' 
+            });
+
+            const gameData = {
+                id: Date.now(),
+                name: finalName,
+                date: date,
+                board: boardState,
+                turn: activeTurn
+            };
+
+            let savedGames = JSON.parse(localStorage.getItem('chess_games') || '[]');
+            savedGames.unshift(gameData);
+            localStorage.setItem('chess_games', JSON.stringify(savedGames));
+
+            playSound('move');
+            closeSaveModal();
+            loadGameHistory();
+            openAlertModal("💾 Erfolgreich", "Dein Spielstand wurde erfolgreich auf diesem Gerät gespeichert!");
+        }
+
+        function executeRestoreGame(id) {
+            const savedGames = JSON.parse(localStorage.getItem('chess_games') || '[]');
+            const game = savedGames.find(g => g.id === id);
+            if (game) {
+                boardState = game.board;
+                activeTurn = game.turn || 'W';
+                selectedSquare = null;
+                lastMove = { from: null, to: null };
+                updateTurnUI();
+                playSound('move');
+                closeConfirmModal();
+                drawBoard();
+            }
+        }
+
+        function openAlertModal(title, text) {
+            document.getElementById('alert-title').textContent = title;
+            document.getElementById('alert-text').textContent = text;
+            document.getElementById('alert-modal').classList.remove('hidden');
+        }
+
+        function closeAlertModal() {
+            document.getElementById('alert-modal').classList.add('hidden');
+        }
+
+        function loadGameHistory() {
+            const historyList = document.getElementById('game-history');
+            const savedGames = JSON.parse(localStorage.getItem('chess_games') || '[]');
+
+            if (savedGames.length === 0) {
+                historyList.innerHTML = '<li class="text-stone-400 italic">Noch keine Spiele gespeichert.</li>';
+                return;
+            }
+
+            historyList.innerHTML = '';
+            savedGames.slice(0, 3).forEach(game => {
+                const li = document.createElement('li');
+                li.className = "flex justify-between items-center bg-stone-50 p-2.5 rounded-xl border border-stone-200 shadow-sm";
+                
+                li.innerHTML = `
+                    <div>
+                        <span class="font-bold text-stone-800 text-base block">${game.name}</span>
+                        <span class="text-xs text-stone-500">${game.date}</span>
+                    </div>
+                    <button onclick="openConfirmModal('load', {id: ${game.id}, name: '${game.name.replace(/'/g, "\\'")}'})" class="bg-blue-100 text-blue-800 hover:bg-blue-200 font-bold py-2 px-3 rounded-lg text-xs transition">
+                        Laden 📂
+                    </button>
+                `;
+                historyList.appendChild(li);
+            });
+        }
+
+        // App starten
+        drawBoard();
+        loadGameHistory();
+        updateTurnUI();
+    </script>
+</body>
+</html>
